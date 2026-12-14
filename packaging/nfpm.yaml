@@ -1,0 +1,21 @@
+---
+name: cni-plugins
+arch: ${NFPM_ARCH}
+version: ${VERSION}
+section: net
+maintainer: CNI Maintainers
+description: Standard CNI network plugins
+homepage: https://github.com/containernetworking/plugins
+license: Apache-2.0
+
+contents:
+  - src: ./bin/*
+    dst: /opt/cni/bin/
+    file_info:
+      mode: 0755
+  - dst: /etc/cni/net.d
+    type: dir
+  - src: ./LICENSE
+    dst: /usr/share/doc/cni-plugins/LICENSE
+  - src: ./README.md
+    dst: /usr/share/doc/cni-plugins/README.md

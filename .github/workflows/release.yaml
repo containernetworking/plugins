@@ -9,6 +9,8 @@ jobs:
   linux_release:
     name: Release linux binaries
     runs-on: ubuntu-latest
+    env:
+      NFPM_VERSION: v2.49.2
     strategy:
       matrix:
         goarch: [amd64, arm, arm64, mips64le, ppc64le, riscv64, s390x, loong64]
@@ -54,6 +56,45 @@ jobs:
         with:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
           file: ./dist/*
+          tag: ${{ github.ref }}
+          overwrite: true
+          file_glob: true
+
+      - name: Install nfpm
+        run: go install "github.com/goreleaser/nfpm/v2/cmd/nfpm@${NFPM_VERSION}"
+
+      - name: Remove docs from the plugin directory
+        run: sudo rm bin/README.md bin/LICENSE
+
+      - name: Build deb and rpm packages
+        env:
+          # Go calls 32-bit ARM "arm", but nfpm needs "arm7".
+          NFPM_ARCH: ${{ matrix.goarch == 'arm' && 'arm7' || matrix.goarch }}
+        run: |
+          export VERSION="${GITHUB_REF_NAME#v}"
+          mkdir packages
+          nfpm package -f packaging/nfpm.yaml -p deb -t packages/
+          nfpm package -f packaging/nfpm.yaml -p rpm -t packages/
+
+      # GitHub turns "~" into "." in asset names, so rename before hashing.
+      - name: Rename pre-release packages
+        if: contains(github.ref_name, '-')
+        working-directory: ./packages
+        run: for f in *~*; do mv "${f}" "${f//\~/.}"; done
+
+      - name: Create package sha256 checksums
+        working-directory: ./packages
+        run: for f in *.deb *.rpm; do sha256sum "${f}" | tee "${f}.sha256"; done
+
+      - name: Create package sha512 checksums
+        working-directory: ./packages
+        run: for f in *.deb *.rpm; do sha512sum "${f}" | tee "${f}.sha512"; done
+
+      - name: Upload packages to release
+        uses: svenstaro/upload-release-action@v2
+        with:
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          file: ./packages/*
           tag: ${{ github.ref }}
           overwrite: true
           file_glob: true
