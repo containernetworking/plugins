@@ -7,6 +7,9 @@ Creating a new release produces the following artifacts:
   - `cni-plugins-<PLATFORM>-<VERSION>.tgz` binaries
   - `cni-plugins-<VERSION>.tgz` binary (copy of amd64 platform binary)
   - `sha1`, `sha256` and `sha512` files for the above files.
+- Linux packages (attached to the GitHub release) :
+  - `.deb` and `.rpm` packages for each architecture
+  - `sha256` and `sha512` files for the above files.
 
 ## Preparing for a release
 1. Releases are performed by maintainers and should usually be discussed and planned at a maintainer meeting.
@@ -15,6 +18,7 @@ Creating a new release produces the following artifacts:
   - Create a draft of the release note
   - Discuss the level of testing that's needed and create a test plan if sensible
   - Check what version of `go` is used in the build container, updating it if there's a new stable release.
+  - Check what version of `nfpm` is used in `release.yaml`, updating it if there's a new stable release.
   - Update the containernetworking/cni dependency in `go.mod` to the corresponding release and run `go mod tidy` to update `go.sum`. Create a PR, make sure it passes CI and get it merged.
 
 ## Creating the release artifacts
