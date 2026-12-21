@@ -113,16 +113,22 @@ func cmdCheck(args *skel.CmdArgs) error {
 
 	// Each configured IP should be found in result.IPs
 	for _, rangeset := range ipamConf.Addresses {
+		found := false
 		for _, ips := range result.IPs {
 			// Ensure values are what we expect
 			if rangeset.Address.IP.Equal(ips.Address.IP) {
 				if rangeset.Gateway == nil {
+					found = true
 					break
 				} else if rangeset.Gateway.Equal(ips.Gateway) {
+					found = true
 					break
 				}
 				return fmt.Errorf("static: Failed to match addr %v on interface %v", ips.Address.IP, args.IfName)
 			}
+		}
+		if !found {
+			return fmt.Errorf("static: Failed to find address %v on interface %v", rangeset.Address.IP, args.IfName)
 		}
 	}
 
