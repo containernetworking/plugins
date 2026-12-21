@@ -678,6 +678,70 @@ var _ = Describe("static Operations", func() {
 				fmt.Sprintf("an entry in the 'ips' field is NOT in CIDR notation, got: '%s'", ipStr)))
 		})
 	}
+
+	Context("CHECK", func() {
+		checkConf := func(prevIP, prevGW string) []byte {
+			return []byte(fmt.Sprintf(`{
+				"cniVersion": "1.0.0",
+				"name": "mynet",
+				"type": "ipvlan",
+				"master": "foo0",
+				"ipam": {
+					"type": "static",
+					"addresses": [ {
+						"address": "10.10.0.1/24",
+						"gateway": "10.10.0.254"
+					}]
+				},
+				"prevResult": {
+					"cniVersion": "1.0.0",
+					"ips": [ {
+						"address": "%s",
+						"gateway": "%s"
+					}]
+				}
+			}`, prevIP, prevGW))
+		}
+
+		It("succeeds when the configured address is in prevResult", func() {
+			args := &skel.CmdArgs{
+				ContainerID: "dummy",
+				Netns:       "/some/where",
+				IfName:      "eth0",
+				StdinData:   checkConf("10.10.0.1/24", "10.10.0.254"),
+			}
+			err := testutils.CmdCheckWithArgs(args, func() error {
+				return cmdCheck(args)
+			})
+			Expect(err).NotTo(HaveOccurred())
+		})
+
+		It("fails when the configured address has a different gateway in prevResult", func() {
+			args := &skel.CmdArgs{
+				ContainerID: "dummy",
+				Netns:       "/some/where",
+				IfName:      "eth0",
+				StdinData:   checkConf("10.10.0.1/24", "10.10.0.1"),
+			}
+			err := testutils.CmdCheckWithArgs(args, func() error {
+				return cmdCheck(args)
+			})
+			Expect(err).To(HaveOccurred())
+		})
+
+		It("fails when the configured address is missing from prevResult", func() {
+			args := &skel.CmdArgs{
+				ContainerID: "dummy",
+				Netns:       "/some/where",
+				IfName:      "eth0",
+				StdinData:   checkConf("10.10.0.9/24", "10.10.0.254"),
+			}
+			err := testutils.CmdCheckWithArgs(args, func() error {
+				return cmdCheck(args)
+			})
+			Expect(err).To(MatchError("static: Failed to find address 10.10.0.1 on interface eth0"))
+		})
+	})
 })
 
 func mustCIDR(s string) net.IPNet {
