@@ -915,6 +915,105 @@ var _ = Describe("tuning plugin", func() {
 			Expect(err).NotTo(HaveOccurred())
 		})
 
+		It(fmt.Sprintf("[%s] configures and checks uppercase and alternate mac formats", ver), func() {
+			for _, mac := range []string{
+				"C2:11:22:33:44:55",
+				"c2:11:22:Aa:Bb:Cc",
+				"C2-11-22-33-44-55",
+				"C211.2233.4455",
+			} {
+				hw, err := net.ParseMAC(mac)
+				Expect(err).NotTo(HaveOccurred())
+
+				conf := []byte(fmt.Sprintf(`{
+					"name": "test",
+					"type": "iplink",
+					"cniVersion": "%s",
+					"mac": "%s",
+					"prevResult": {
+						"interfaces": [
+							{"name": "dummy0", "sandbox":"netns"}
+						]
+					}
+				}`, ver, mac))
+
+				args := &skel.CmdArgs{
+					ContainerID: "dummy",
+					Netns:       originalNS.Path(),
+					IfName:      IFNAME,
+					StdinData:   conf,
+				}
+
+				err = originalNS.Do(func(ns.NetNS) error {
+					defer GinkgoRecover()
+
+					r, _, err := testutils.CmdAddWithArgs(args, func() error {
+						return cmdAdd(args)
+					})
+					Expect(err).NotTo(HaveOccurred())
+
+					result, err := types100.GetResult(r)
+					Expect(err).NotTo(HaveOccurred())
+					Expect(result.Interfaces).To(HaveLen(1))
+					Expect(result.Interfaces[0].Mac).To(Equal(hw.String()))
+
+					link, err := netlinksafe.LinkByName(IFNAME)
+					Expect(err).NotTo(HaveOccurred())
+					Expect(link.Attrs().HardwareAddr).To(Equal(hw))
+
+					if testutils.SpecVersionHasCHECK(ver) {
+						n := &TuningConf{}
+						err = json.Unmarshal(conf, &n)
+						Expect(err).NotTo(HaveOccurred())
+
+						args.StdinData, err = buildOneConfig(ver, n, r)
+						Expect(err).NotTo(HaveOccurred())
+						err = testutils.CmdCheckWithArgs(args, func() error {
+							return cmdCheck(args)
+						})
+						Expect(err).NotTo(HaveOccurred())
+
+						n.Mac = "c2:11:22:33:44:56"
+						args.StdinData, err = buildOneConfig(ver, n, r)
+						Expect(err).NotTo(HaveOccurred())
+						err = testutils.CmdCheckWithArgs(args, func() error {
+							return cmdCheck(args)
+						})
+						Expect(err).To(HaveOccurred())
+						Expect(err.Error()).To(ContainSubstring("configured Ethernet"))
+
+						n.Mac = "invalid"
+						args.StdinData, err = buildOneConfig(ver, n, r)
+						Expect(err).NotTo(HaveOccurred())
+						err = testutils.CmdCheckWithArgs(args, func() error {
+							return cmdCheck(args)
+						})
+						Expect(err).To(HaveOccurred())
+						Expect(err.Error()).To(ContainSubstring("invalid args"))
+
+						n.Mac = ""
+						args.StdinData, err = buildOneConfig(ver, n, r)
+						Expect(err).NotTo(HaveOccurred())
+						err = testutils.CmdCheckWithArgs(args, func() error {
+							return cmdCheck(args)
+						})
+						Expect(err).NotTo(HaveOccurred())
+					}
+
+					err = testutils.CmdDel(originalNS.Path(),
+						args.ContainerID, "", func() error { return cmdDel(args) })
+					Expect(err).NotTo(HaveOccurred())
+
+					link, err = netlinksafe.LinkByName(IFNAME)
+					Expect(err).NotTo(HaveOccurred())
+					Expect(link.Attrs().HardwareAddr.String()).To(Equal(beforeConf.Mac))
+
+					return nil
+				})
+				Expect(err).NotTo(HaveOccurred())
+			}
+		})
+
 		It(fmt.Sprintf("[%s] configures and deconfigures mac address, promisc mode, MTU and tx queue len (from conf file) with custom dataDir", ver), func() {
 			conf := []byte(fmt.Sprintf(`{
 				"name": "test",
