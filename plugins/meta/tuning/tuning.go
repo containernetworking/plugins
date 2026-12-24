@@ -18,6 +18,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -171,6 +172,10 @@ func updateResultsMacAddr(config *TuningConf, ifName string, newMacAddr string) 
 
 	version.ParsePrevResult(&config.NetConf)
 	result, _ := current.NewResultFromResult(config.PrevResult)
+
+	if addr, err := net.ParseMAC(newMacAddr); err == nil {
+		newMacAddr = addr.String()
+	}
 
 	for _, i := range result.Interfaces {
 		if i.Name == ifName {
@@ -490,7 +495,11 @@ func cmdCheck(args *skel.CmdArgs) error {
 		}
 
 		if tuningConf.Mac != "" {
-			if tuningConf.Mac != link.Attrs().HardwareAddr.String() {
+			addr, err := net.ParseMAC(tuningConf.Mac)
+			if err != nil {
+				return fmt.Errorf("invalid args %v for MAC addr: %v", tuningConf.Mac, err)
+			}
+			if !bytes.Equal(addr, link.Attrs().HardwareAddr) {
 				return fmt.Errorf("Error: Tuning configured Ethernet of %s is %s, current value is %s",
 					args.IfName, tuningConf.Mac, link.Attrs().HardwareAddr)
 			}
