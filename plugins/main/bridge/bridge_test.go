@@ -815,6 +815,46 @@ func assertContainerInterfaceLinkState(tc *testCase, link netlink.Link) {
 	}
 }
 
+func checkPrevResultMACFormats(args *skel.CmdArgs, orig []byte, targetNS ns.NetNS) {
+	defer func() { args.StdinData = orig }()
+	run := func(idx int, fn func(string) string) error {
+		var raw map[string]any
+		Expect(json.Unmarshal(orig, &raw)).To(Succeed())
+		for i, entry := range raw["prevResult"].(map[string]any)["interfaces"].([]any) {
+			if idx >= 0 && i != idx {
+				continue
+			}
+			iface := entry.(map[string]any)
+			if mac, ok := iface["mac"].(string); ok && mac != "" {
+				iface["mac"] = fn(mac)
+			}
+		}
+		var err error
+		args.StdinData, err = json.Marshal(raw)
+		Expect(err).NotTo(HaveOccurred())
+		return targetNS.Do(func(ns.NetNS) error {
+			defer GinkgoRecover()
+			return testutils.CmdCheckWithArgs(args, func() error { return cmdCheck(args) })
+		})
+	}
+	for _, fn := range []func(string) string{
+		strings.ToUpper,
+		func(s string) string { return strings.ReplaceAll(s, ":", "-") },
+		func(s string) string { h := strings.ReplaceAll(s, ":", ""); return h[:4] + "." + h[4:8] + "." + h[8:] },
+	} {
+		Expect(run(-1, fn)).To(Succeed())
+	}
+	for _, idx := range []int{0, 1, 2} {
+		Expect(run(idx, func(s string) string {
+			if strings.HasSuffix(s, "0") {
+				return s[:len(s)-1] + "1"
+			}
+			return s[:len(s)-1] + "0"
+		})).To(MatchError(ContainSubstring("doesn't match")))
+		Expect(run(idx, func(string) string { return "invalid" })).To(MatchError(ContainSubstring("failed to parse MAC address")))
+	}
+}
+
 func (tester *testerV10x) cmdCheckTest(tc testCase, conf *Net, _ string) {
 	// Generate network config and command arguments
 	tester.args = tc.createCheckCmdArgs(tester.targetNS, conf)
@@ -831,6 +871,8 @@ func (tester *testerV10x) cmdCheckTest(tc testCase, conf *Net, _ string) {
 		return nil
 	})
 	Expect(err).NotTo(HaveOccurred())
+
+	checkPrevResultMACFormats(tester.args, tester.args.StdinData, tester.testNS)
 
 	// Find the veth peer in the container namespace and the default route
 	err = tester.targetNS.Do(func(ns.NetNS) error {
