@@ -15,6 +15,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -915,7 +916,11 @@ func validateCniBrInterface(intf current.Interface, n *NetConf) (cniBridgeIf, er
 	}
 
 	if intf.Mac != "" {
-		if intf.Mac != link.Attrs().HardwareAddr.String() {
+		addr, err := net.ParseMAC(intf.Mac)
+		if err != nil {
+			return brFound, fmt.Errorf("failed to parse MAC address %q: %v", intf.Mac, err)
+		}
+		if !bytes.Equal(addr, link.Attrs().HardwareAddr) {
 			return brFound, fmt.Errorf("Bridge interface %s Mac doesn't match: %s", intf.Name, intf.Mac)
 		}
 	}
@@ -966,7 +971,11 @@ func validateCniVethInterface(intf *current.Interface, brIf cniBridgeIf, contIf 
 	}
 
 	if intf.Mac != "" {
-		if intf.Mac != link.Attrs().HardwareAddr.String() {
+		addr, err := net.ParseMAC(intf.Mac)
+		if err != nil {
+			return vethFound, fmt.Errorf("failed to parse MAC address %q: %v", intf.Mac, err)
+		}
+		if !bytes.Equal(addr, link.Attrs().HardwareAddr) {
 			return vethFound, fmt.Errorf("Interface %s Mac doesn't match: %s not found", intf.Name, intf.Mac)
 		}
 	}
@@ -994,7 +1003,11 @@ func validateCniContainerInterface(intf current.Interface) (cniBridgeIf, error) 
 	vethFound.ifIndex = link.Attrs().Index
 
 	if intf.Mac != "" {
-		if intf.Mac != link.Attrs().HardwareAddr.String() {
+		addr, err := net.ParseMAC(intf.Mac)
+		if err != nil {
+			return vethFound, fmt.Errorf("failed to parse MAC address %q: %v", intf.Mac, err)
+		}
+		if !bytes.Equal(addr, link.Attrs().HardwareAddr) {
 			return vethFound, fmt.Errorf("Interface %s Mac %s doesn't match container Mac: %s", intf.Name, intf.Mac, link.Attrs().HardwareAddr)
 		}
 	}

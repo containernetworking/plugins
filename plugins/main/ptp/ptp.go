@@ -15,6 +15,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -405,7 +406,11 @@ func validateCniContainerInterface(intf current.Interface) error {
 	}
 
 	if intf.Mac != "" {
-		if intf.Mac != link.Attrs().HardwareAddr.String() {
+		addr, err := net.ParseMAC(intf.Mac)
+		if err != nil {
+			return fmt.Errorf("ptp: failed to parse MAC address %q: %v", intf.Mac, err)
+		}
+		if !bytes.Equal(addr, link.Attrs().HardwareAddr) {
 			return fmt.Errorf("ptp: Interface %s Mac %s doesn't match container Mac: %s", intf.Name, intf.Mac, link.Attrs().HardwareAddr)
 		}
 	}

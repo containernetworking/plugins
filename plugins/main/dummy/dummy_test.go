@@ -49,6 +49,41 @@ type Net struct {
 	PrevResult    types100.Result        `json:"-"`
 }
 
+func checkPrevResultMACFormats(args *skel.CmdArgs, orig []byte, targetNS ns.NetNS) {
+	defer func() { args.StdinData = orig }()
+	run := func(fn func(string) string) error {
+		var raw map[string]any
+		Expect(json.Unmarshal(orig, &raw)).To(Succeed())
+		for _, entry := range raw["prevResult"].(map[string]any)["interfaces"].([]any) {
+			iface := entry.(map[string]any)
+			if mac, ok := iface["mac"].(string); ok && mac != "" {
+				iface["mac"] = fn(mac)
+			}
+		}
+		var err error
+		args.StdinData, err = json.Marshal(raw)
+		Expect(err).NotTo(HaveOccurred())
+		return targetNS.Do(func(ns.NetNS) error {
+			defer GinkgoRecover()
+			return testutils.CmdCheckWithArgs(args, func() error { return cmdCheck(args) })
+		})
+	}
+	for _, fn := range []func(string) string{
+		strings.ToUpper,
+		func(s string) string { return strings.ReplaceAll(s, ":", "-") },
+		func(s string) string { h := strings.ReplaceAll(s, ":", ""); return h[:4] + "." + h[4:8] + "." + h[8:] },
+	} {
+		Expect(run(fn)).To(Succeed())
+	}
+	Expect(run(func(s string) string {
+		if strings.HasSuffix(s, "0") {
+			return s[:len(s)-1] + "1"
+		}
+		return s[:len(s)-1] + "0"
+	})).To(MatchError(ContainSubstring("doesn't match")))
+	Expect(run(func(string) string { return "invalid" })).To(MatchError(ContainSubstring("failed to parse MAC address")))
+}
+
 func buildOneConfig(netName string, cniVersion string, orig *Net, prevResult types.Result) (*Net, error) {
 	var err error
 
@@ -341,6 +376,7 @@ var _ = Describe("dummy Operations", func() {
 			})
 			if testutils.SpecVersionHasCHECK(ver) {
 				Expect(err).NotTo(HaveOccurred())
+				checkPrevResultMACFormats(args, confString, originalNS)
 			} else {
 				Expect(err).To(MatchError("config version does not allow CHECK"))
 			}

@@ -15,9 +15,11 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"runtime"
 
 	"github.com/vishvananda/netlink"
@@ -416,7 +418,11 @@ func validateCniContainerInterface(intf current.Interface, vlanID int, mtu int) 
 	//}
 
 	if intf.Mac != "" {
-		if intf.Mac != link.Attrs().HardwareAddr.String() {
+		addr, err := net.ParseMAC(intf.Mac)
+		if err != nil {
+			return fmt.Errorf("vlan: failed to parse MAC address %q: %v", intf.Mac, err)
+		}
+		if !bytes.Equal(addr, link.Attrs().HardwareAddr) {
 			return fmt.Errorf("vlan: Interface %s Mac %s doesn't match container Mac: %s", intf.Name, intf.Mac, link.Attrs().HardwareAddr)
 		}
 	}
